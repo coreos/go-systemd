@@ -40,8 +40,6 @@ jobs:
         with:
           go-version: stable
       - uses: golangci/golangci-lint-action@v9
-        with:
-          version: v2.11
 
   all-done:
     needs:
