@@ -15,6 +15,7 @@
 package dbus
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -771,6 +772,30 @@ func TestSystemState(t *testing.T) {
 
 	default:
 		t.Fatalf("unexpected property value: %v", val)
+	}
+}
+
+// TestGetManagerProperty checks that systemd Version property can be read.
+func TestGetManagerProperty(t *testing.T) {
+	conn := setupConn(t)
+
+	ver, err := conn.GetManagerPropertyContext(t.Context(), "Version")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The value is a quoted string, e.g. `"257.9-1.fc42"`.
+	if len(ver) < 3 || ver[0] != '"' || ver[len(ver)-1] != '"' {
+		t.Fatalf("unexpected Version value: %q", ver)
+	}
+
+	if _, err := conn.GetManagerPropertyContext(t.Context(), "NoSuchProperty"); err == nil {
+		t.Fatal("expected an error for a non-existent property, got nil")
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := conn.GetManagerPropertyContext(ctx, "Version"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
 	}
 }
 
