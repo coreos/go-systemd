@@ -10,6 +10,8 @@ updates:
       interval: "weekly"
     labels: ["skip-notes"]
     open-pull-requests-limit: 3
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns:

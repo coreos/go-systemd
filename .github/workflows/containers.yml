@@ -20,9 +20,14 @@ jobs:
         baseimage: ['debian:bookworm', 'debian:trixie', 'ubuntu:22.04', 'ubuntu:24.04', 'fedora']
         go: [1.24, 1.26, 1.27]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Run tests in container
-        run: ./scripts/ci-runner.sh run_in_ct ${{ matrix.baseimage }} ${{ matrix.go }}
+        env:
+          BASEIMAGE: ${{ matrix.baseimage }}
+          GO_VERSION: ${{ matrix.go }}
+        run: ./scripts/ci-runner.sh run_in_ct "$BASEIMAGE" "$GO_VERSION"
 
   all-done:
     needs:
