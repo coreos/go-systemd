@@ -4,9 +4,21 @@ set -o pipefail
 
 PACKAGES="activation daemon dbus internal/dlopen journal login1 machine1 sdjournal unit util import1"
 EXAMPLES="activation listen udpconn"
+# Packages which are expected to build on non-Linux platforms.
+CROSS_PACKAGES="activation daemon journal unit util"
+CROSS_TARGETS="aix/ppc64 darwin/arm64 dragonfly/amd64 freebsd/amd64 illumos/amd64 netbsd/amd64 openbsd/amd64 solaris/amd64 windows/amd64"
 
 function build_source {
     go build ./...
+}
+
+function build_cross {
+    local t pkgs
+    pkgs=$(printf './%s ' ${CROSS_PACKAGES})
+    for t in ${CROSS_TARGETS}; do
+        echo "  - ${t}"
+        GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go build ${pkgs}
+    done
 }
 
 function build_tests {
@@ -108,6 +120,12 @@ while [ $# -gt 0 ]; do
 	shift
         echo "Building source..."
         build_source
+        ;;
+
+    "build_cross" )
+	shift
+        echo "Cross-building source..."
+        build_cross
         ;;
 
     "build_tests" )

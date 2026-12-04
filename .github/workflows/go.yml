@@ -28,6 +28,16 @@ jobs:
         run: ./scripts/ci-runner.sh build_source
       - name: Go build (tests)
         run: ./scripts/ci-runner.sh build_tests
+  cross:
+    name: "Cross-build"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: 1.27
+      - name: Go build (non-Linux)
+        run: ./scripts/ci-runner.sh build_cross
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -46,6 +56,7 @@ jobs:
   all-done:
     needs:
     - build
+    - cross
     runs-on: ubuntu-latest
     steps:
     - run: echo "All jobs completed"
