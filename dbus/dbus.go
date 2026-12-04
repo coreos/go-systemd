@@ -86,13 +86,11 @@ func pathBusUnescape(path string) string {
 
 // Conn is a connection to systemd's dbus endpoint.
 type Conn struct {
-	// sysconn/sysobj are only used to call dbus methods
+	// sysconn is used both to call dbus methods and to receive dbus
+	// signals. The latter are delivered without blocking the reception
+	// of method replies, so a signal handler may call methods.
 	sysconn *dbus.Conn
 	sysobj  dbus.BusObject
-
-	// sigconn/sigobj are only used to receive dbus signals
-	sigconn *dbus.Conn
-	sigobj  dbus.BusObject
 
 	jobListener struct {
 		jobs map[dbus.ObjectPath][]chan<- string
@@ -174,12 +172,11 @@ func NewSystemdConnectionContext(ctx context.Context) (*Conn, error) {
 // Close closes an established connection.
 func (c *Conn) Close() {
 	c.sysconn.Close()
-	c.sigconn.Close()
 }
 
 // Connected returns whether conn is connected
 func (c *Conn) Connected() bool {
-	return c.sysconn.Connected() && c.sigconn.Connected()
+	return c.sysconn.Connected()
 }
 
 // NewConnection establishes a connection to a bus using a caller-supplied function.
@@ -193,24 +190,16 @@ func NewConnection(dialBus func() (*dbus.Conn, error)) (*Conn, error) {
 		return nil, err
 	}
 
-	sigconn, err := dialBus()
-	if err != nil {
-		sysconn.Close()
-		return nil, err
-	}
-
 	c := &Conn{
 		sysconn: sysconn,
 		sysobj:  systemdObject(sysconn),
-		sigconn: sigconn,
-		sigobj:  systemdObject(sigconn),
 	}
 
 	c.subStateSubscriber.ignore = make(map[dbus.ObjectPath]int64)
 	c.jobListener.jobs = make(map[dbus.ObjectPath][]chan<- string)
 
 	// Setup the listeners on jobs so that we can get completions
-	c.sigconn.BusObject().Call("org.freedesktop.DBus.AddMatch", 0,
+	c.sysconn.BusObject().Call("org.freedesktop.DBus.AddMatch", 0,
 		"type='signal', interface='org.freedesktop.systemd1.Manager', member='JobRemoved'")
 
 	c.dispatch()
