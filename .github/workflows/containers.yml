@@ -36,9 +36,24 @@ jobs:
           GO_VERSION: ${{ matrix.go }}
         run: ./scripts/ci-runner.sh run_in_ct "$BASEIMAGE" "$GO_VERSION"
 
-  all-done:
+  all-done-containers:
+    # Without a status function this job is skipped (not failed) when a needed
+    # job fails, and a skipped required check counts as passing. Run it anyway
+    # and fail if any of the needed jobs has failed or was cancelled.
+    if: ${{ !cancelled() }}
     needs:
     - distro-test
     runs-on: ubuntu-latest
     steps:
-    - run: echo "All jobs completed"
+    - name: check that all jobs succeeded
+      env:
+        NEEDS: ${{ toJSON(needs) }}
+      run: |
+        failed=$(jq -r 'to_entries[]
+            | select(.value.result != "success" and .value.result != "skipped")
+            | "::error::Job \(.key) result: \(.value.result)"' <<<"$NEEDS")
+        if [ -n "$failed" ]; then
+          echo "$failed"
+          exit 1
+        fi
+        echo "All jobs completed"
