@@ -19,11 +19,16 @@ package dbus
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io"
+	"math/rand/v2"
 	"os"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 )
@@ -118,13 +123,87 @@ func New() (*Conn, error) {
 }
 
 // NewWithContext establishes a connection to any available bus and authenticates.
+//
+// It connects to the system bus. If the bus daemon is busy (it refused or
+// dropped the connection because of its resource limits, or its listen
+// backlog is full), the connection is retried a few times, with an
+// exponential backoff and a random jitter, for about 13 seconds in total,
+// or until ctx is done. If the bus daemon is still busy, an error wrapping
+// both [ErrBusy] and the last connection error is returned. If ctx is done
+// while waiting to retry, the error also wraps the cause of ctx (such as
+// [context.Canceled] or [context.DeadlineExceeded]).
+//
+// On any other error, if the caller is root, it falls back to a private,
+// direct connection to systemd (see [NewSystemdConnectionContext]). This is
+// meant for hosts without a bus daemon. There is no such fallback when the
+// bus daemon is busy, because systemd sends every unit and job signal to
+// every private connection, so many clients falling back under load would
+// slow systemd down even more.
+//
 // Callers should call Close() when done with the connection.
 func NewWithContext(ctx context.Context) (*Conn, error) {
-	conn, err := NewSystemConnectionContext(ctx)
-	if err != nil && os.Geteuid() == 0 {
-		return NewSystemdConnectionContext(ctx)
+	return newWithFallback(ctx, NewSystemConnectionContext, NewSystemdConnectionContext, os.Geteuid() == 0)
+}
+
+// ErrBusy is returned (wrapped) by [NewWithContext] when the system bus
+// daemon is busy, i.e. it can not accept a new connection, and retries did
+// not help, or the context was done before the bus daemon became available.
+// Use errors.Is to check for it.
+//
+// If this happens often, consider raising the bus daemon's limits (such as
+// max_connections_per_user for dbus-daemon).
+var ErrBusy = errors.New("dbus: system bus is busy")
+
+// Initial delay between connection retries in [NewWithContext],
+// doubled on every retry. Can be changed by unit tests.
+var busyRetryDelay = 100 * time.Millisecond
+
+const busyRetries = 7
+
+func newWithFallback(ctx context.Context, newSystemConn, newSystemdConn func(context.Context) (*Conn, error), isRoot bool) (*Conn, error) {
+	for retry := 0; ; retry++ {
+		conn, err := newSystemConn(ctx)
+		if err == nil {
+			return conn, nil
+		}
+		if !isBusy(err) {
+			if isRoot {
+				return newSystemdConn(ctx)
+			}
+			return nil, err
+		}
+		if retry >= busyRetries {
+			return nil, fmt.Errorf("%w: %w", ErrBusy, err)
+		}
+		// Exponential backoff with ~12.5% jitter. With the default
+		// settings, the total delay is about 13 seconds.
+		delay := busyRetryDelay << retry
+		delay += rand.N(delay/8 + 1)
+		t := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return nil, fmt.Errorf("%w: %w: %w", ErrBusy, context.Cause(ctx), err)
+		case <-t.C:
+		}
 	}
-	return conn, err
+}
+
+// isBusy reports whether err means that the bus daemon is running but
+// can not accept a new connection at the moment.
+func isBusy(err error) bool {
+	switch {
+	case errors.Is(err, syscall.EAGAIN):
+		// connect(2) when the listen backlog is full.
+		return true
+	case errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.EPIPE), errors.Is(err, io.EOF):
+		// The daemon dropped the connection while we were authenticating.
+		// This is what dbus-broker does when the per-user quota is exceeded.
+		return true
+	}
+	// dbus-daemon replies to Hello with this when its limits are reached.
+	var derr dbus.Error
+	return errors.As(err, &derr) && derr.Name == "org.freedesktop.DBus.Error.LimitsExceeded"
 }
 
 // Deprecated: use NewSystemConnectionContext instead.
@@ -159,8 +238,17 @@ func NewSystemdConnection() (*Conn, error) {
 	return NewSystemdConnectionContext(context.Background())
 }
 
-// NewSystemdConnectionContext establishes a private, direct connection to systemd.
-// This can be used for communicating with systemd without a dbus daemon.
+// NewSystemdConnectionContext establishes a private, direct connection to systemd,
+// using the /run/systemd/private socket. This can be used for communicating
+// with systemd without a dbus daemon.
+//
+// Note that, per systemd(1), this socket "is private to systemd and should not
+// be used in external projects". It is also expensive: systemd sends every
+// unit and job signal to every connection to this socket, so many concurrent
+// connections slow systemd down considerably. Most callers should use
+// [NewWithContext] instead, which only falls back to this socket when the
+// bus is not available (but not when the bus daemon is busy).
+//
 // Callers should call Close() when done with the connection.
 func NewSystemdConnectionContext(ctx context.Context) (*Conn, error) {
 	return NewConnection(func() (*dbus.Conn, error) {
