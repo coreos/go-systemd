@@ -12,11 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:build !unix
+//go:build !linux
 
 package daemon
 
-// SdNotifyMonotonicUsec returns the empty string on unsupported platforms.
+// SdNotifyMonotonicUsec returns the empty string on non-Linux platforms,
+// since MONOTONIC_USEC is only consumed by systemd.
 func SdNotifyMonotonicUsec() string {
 	return ""
 }
