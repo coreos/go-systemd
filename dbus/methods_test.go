@@ -1621,6 +1621,13 @@ func TestResetFailedUnit(t *testing.T) {
 	}
 }
 
+// jobListenerLen returns the number of jobs in c.jobListener.
+func jobListenerLen(c *Conn) int {
+	c.jobListener.Lock()
+	defer c.jobListener.Unlock()
+	return len(c.jobListener.jobs)
+}
+
 func TestConnJobListener(t *testing.T) {
 	target := "start-stop.service"
 	conn := setupConn(t)
@@ -1628,7 +1635,7 @@ func TestConnJobListener(t *testing.T) {
 	setupUnit(target, conn, t)
 	linkUnit(target, conn, t)
 
-	jobSize := len(conn.jobListener.jobs)
+	jobSize := jobListenerLen(conn)
 
 	reschan := make(chan string)
 	_, err := conn.StartUnit(target, "replace", reschan)
@@ -1645,7 +1652,7 @@ func TestConnJobListener(t *testing.T) {
 
 	<-reschan
 
-	currentJobSize := len(conn.jobListener.jobs)
+	currentJobSize := jobListenerLen(conn)
 	if jobSize != currentJobSize {
 		t.Fatal("JobListener jobs leaked")
 	}
@@ -1871,7 +1878,7 @@ func TestStopUnitReentrant(t *testing.T) {
 	setupUnit(target, conn, t)
 	linkUnit(target, conn, t)
 
-	jobSize := len(conn.jobListener.jobs)
+	jobSize := jobListenerLen(conn)
 
 	reschan := make(chan string)
 	// Buffered channels are important for multiple calls to the same job,
@@ -1904,7 +1911,7 @@ func TestStopUnitReentrant(t *testing.T) {
 		}
 	}
 
-	currentJobSize := len(conn.jobListener.jobs)
+	currentJobSize := jobListenerLen(conn)
 	if jobSize != currentJobSize {
 		t.Fatal("JobListener jobs leaked")
 	}
