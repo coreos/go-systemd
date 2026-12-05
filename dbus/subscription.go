@@ -62,8 +62,7 @@ func (c *Conn) dispatch() {
 				c.jobComplete(signal)
 			}
 
-			if c.subStateSubscriber.updateCh == nil &&
-				c.propertiesSubscriber.updateCh == nil {
+			if !c.hasSubscribers() {
 				continue
 			}
 
@@ -93,6 +92,20 @@ func (c *Conn) dispatch() {
 			c.sendSubStateUpdate(unitPath)
 		}
 	}()
+}
+
+// hasSubscribers reports whether any subscriber is set.
+func (c *Conn) hasSubscribers() bool {
+	c.subStateSubscriber.Lock()
+	ok := c.subStateSubscriber.updateCh != nil
+	c.subStateSubscriber.Unlock()
+	if ok {
+		return true
+	}
+
+	c.propertiesSubscriber.Lock()
+	defer c.propertiesSubscriber.Unlock()
+	return c.propertiesSubscriber.updateCh != nil
 }
 
 // Deprecated: use SubscribeUnitsContext instead.
