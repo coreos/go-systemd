@@ -100,6 +100,11 @@ func TestJournalSend(t *testing.T) {
 
 	// This is memory intensive, so we manually trigger GC before and after each test.
 	for i, tt := range testValues {
+		if raceEnabled && tt.len == hugeValue {
+			// With -race, this requires about 15GB of RAM.
+			t.Logf("journal send test #%v - %s: skipped under -race", i, tt.label)
+			continue
+		}
 		t.Logf("journal send test #%v - %s (len=%d)", i, tt.label, tt.len)
 		runtime.GC()
 		err := SendAlloc(i, tt.label, tt.len)

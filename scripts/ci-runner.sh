@@ -14,6 +14,7 @@ function build_tests {
     for pkg in ${PACKAGES}; do
         echo "  - ${pkg}"
         go test -c -o ./test_bins/${pkg}.test ./${pkg}
+        go test -race -c -o ./test_bins/${pkg}.race.test ./${pkg}
     done
     for ex in ${EXAMPLES}; do
         echo "  - examples/${ex}"
@@ -74,9 +75,11 @@ EOF
 function run_tests {
     pushd test_bins
     sudo -v
-    for pkg in ${PACKAGES}; do
-        echo "  - ${pkg}"
-        sudo -E ./${pkg}.test -test.v
+    for t in "" .race; do
+        for pkg in ${PACKAGES}; do
+            echo "  - ${pkg}${t}"
+            sudo -E ./${pkg}${t}.test -test.v
+        done
     done
     popd
     sudo rm -rf ./test_bins
