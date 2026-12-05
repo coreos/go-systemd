@@ -1515,11 +1515,6 @@ func TestKillUnit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	subSet := conn.NewSubscriptionSet()
-	evChan, errChan := subSet.Subscribe()
-
-	subSet.Add(target)
-
 	setupUnit(target, conn, t)
 	linkUnit(target, conn, t)
 
@@ -1535,31 +1530,40 @@ func TestKillUnit(t *testing.T) {
 		t.Fatal("Job is not done:", job)
 	}
 
+	// Subscribe after the unit is started, and wait until the subscription
+	// sees it as active. Otherwise, if the first poll happens after the unit
+	// is killed, there is no change to report, and the test times out.
+	subSet := conn.NewSubscriptionSet()
+	subSet.Add(target)
+	evChan, errChan := subSet.Subscribe()
+
+	waitUnitEvent(t, evChan, errChan, target, func(u *UnitStatus) bool {
+		return u != nil && u.ActiveState == "active"
+	})
+
 	// send SIGTERM
 	conn.KillUnit(target, int32(syscall.SIGTERM))
-
-	timeout := make(chan bool, 1)
-	go func() {
-		time.Sleep(3 * time.Second)
-		close(timeout)
-	}()
 
 	// Wait for the event, expecting the target UnitStatus meets one of the
 	// following conditions:
 	//  * target is nil, meaning the unit has completely gone.
 	//  * target is non-nil, and its ActiveState is not active.
-waitevent:
+	waitUnitEvent(t, evChan, errChan, target, func(u *UnitStatus) bool {
+		return u == nil || u.ActiveState != "active"
+	})
+}
+
+// waitUnitEvent waits for an event for the target unit satisfying cond.
+func waitUnitEvent(t *testing.T, evChan <-chan map[string]*UnitStatus, errChan <-chan error, target string, cond func(*UnitStatus) bool) {
+	t.Helper()
+	timeout := time.After(3 * time.Second)
 	for {
 		select {
 		case changes := <-evChan:
-			tch, ok := changes[target]
-			if !ok {
-				continue waitevent
+			if u, ok := changes[target]; ok && cond(u) {
+				return
 			}
-			if tch == nil || (tch.Name == target && tch.ActiveState != "active") {
-				break waitevent
-			}
-		case err = <-errChan:
+		case err := <-errChan:
 			t.Fatal(err)
 		case <-timeout:
 			t.Fatal("Reached timeout")
