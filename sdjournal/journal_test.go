@@ -76,7 +76,7 @@ func TestJournalFollow(t *testing.T) {
 			case <-done:
 				return
 			default:
-				if perr := journal.Print(journal.PriInfo, "test message %s", time.Now()); err != nil {
+				if perr := journal.Print(journal.PriInfo, "test message %s", time.Now()); perr != nil {
 					errCh <- perr
 					return
 				}
