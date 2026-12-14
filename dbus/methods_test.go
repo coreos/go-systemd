@@ -1015,6 +1015,8 @@ func TestStartStopTransientUnitAll(t *testing.T) {
 				props: []Property{
 					PropExecStart([]string{"/bin/sleep", "400"}, false),
 					PropBindsTo("testing-transient-bindstodep.service"),
+					// Stop this unit first, since we only wait for the dependency's stop job.
+					PropAfter("testing-transient-bindstodep.service"),
 				},
 			},
 			trDep: TrUnitProp{
